@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SHAKA DARK SYNTH</title>
+<meta name="claude:search" content="Sintetizador web de estilo french house robótico, con secuenciador de 16 pasos, caja de ritmos, teclado, filtro, distorsión y voz robótica. Tiene un visor LED que reacciona al sonido.">
+<link href="https://fonts.googleapis.com/css2?family=Michroma&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js"></script>
+<style>
+:root{--bg:#020a06;--panel:#06130c;--green:#35ff70;--chrome:#9dffc4;--led:#35ff70;--off:#0a2415;box-sizing:border-box;color-scheme:dark;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--chrome);font:12px/1.5 Michroma,system-ui,sans-serif;position:relative}
+body::before{content:'';position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,0,0,.25) 2px 3px),radial-gradient(ellipse at 50% -20%,rgba(53,255,112,.18),transparent 60%)}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.8))}
+main{max-width:1400px;margin:auto;padding:16px;position:relative}
+h1{font-size:clamp(20px,5vw,34px);color:var(--green);font-weight:400;margin:4px 0 12px;letter-spacing:.18em;text-shadow:0 0 12px rgba(53,255,112,.9),0 0 40px rgba(53,255,112,.4)}
+canvas{width:100%;height:120px;background:#010603;border:2px solid var(--green);border-radius:0;display:block;box-shadow:0 0 18px rgba(53,255,112,.35),inset 0 0 24px rgba(53,255,112,.12)}
+section{background:linear-gradient(180deg,rgba(10,36,21,.85),rgba(6,19,12,.9));border:1px solid rgba(53,255,112,.35);border-radius:0;padding:12px;margin-top:12px;box-shadow:0 0 14px rgba(53,255,112,.12),inset 0 0 20px rgba(53,255,112,.05)}
+button{font:inherit;color:inherit;background:var(--off);border:1px solid rgba(53,255,112,.3);border-radius:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:2px solid var(--green)}
+.big{background:var(--green);color:#02140a;padding:12px 24px;margin-right:8px;border-color:var(--green);box-shadow:0 0 16px rgba(53,255,112,.5)}
+.alt{padding:12px}
+.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+input{width:100%;accent-color:var(--green)}
+.scroll{overflow-x:auto}
+.row{display:grid;grid-template-columns:52px repeat(16,minmax(20px,1fr));gap:3px;margin-bottom:3px;min-width:460px;align-items:center}
+.row button{height:24px;padding:0}
+.row button:nth-child(4n+2){box-shadow:inset 3px 0 var(--green)}
+.row button.on{background:var(--led);box-shadow:0 0 8px var(--led)}
+.row button.now{filter:brightness(2.2)}
+.keys{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+.keys button{height:80px;background:#0a2415;color:var(--chrome);touch-action:none;user-select:none;border-color:rgba(53,255,112,.4)}
+.keys button.down{background:var(--green);color:#02140a;box-shadow:0 0 14px rgba(53,255,112,.7)}
+</style>
+</head>
+<body>
+<main>
+<h1>SHAKA DARK SYNTH</h1>
+<canvas id="visor" width="320" height="48" aria-label="Visor LED"></canvas>
+<section>
+<button class="big" id="play">Tocar</button>
+<button class="alt" id="rand">Inventar riff</button>
+<button class="alt" id="clear">Borrar</button>
+<button class="alt" id="midi">Conectar MIDI</button>
+<button class="alt" id="rec">● Grabar</button>
+<button class="alt" id="learn" aria-pressed="false">Asignar perillas</button>
+<p id="info" role="status">Enchufá el teclado y tocá “Conectar MIDI”.</p>
+</section>
+<p id="nivel" role="status">Nivel bien</p>
+<section class="knobs" id="knobs"></section>
+<section class="scroll" id="seq"></section>
+<section>
+<div class="keys" id="keys"></div>
+<p>En la compu tocá con las teclas A S D F G H J K. La barra espaciadora arranca y frena.</p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const P={general:70,sinte:70,bateria:70,graves:0,medios:0,agudos:0,tempo:118,filtro:1400,resonancia:9,distorsion:35,robot:30,bombeo:70};
+const R={general:[0,100],sinte:[0,100],bateria:[0,100],graves:[-12,12],medios:[-12,12],agudos:[-12,12],tempo:[80,150],filtro:[150,8000],resonancia:[0,22],distorsion:[0,100],robot:[0,100],bombeo:[0,100]};
+const NAMES={general:'Volumen general',sinte:'Volumen sinte',bateria:'Volumen batería',graves:'Graves',medios:'Medios',agudos:'Agudos',tempo:'Tempo',filtro:'Filtro',resonancia:'Resonancia',distorsion:'Distorsión',robot:'Voz robot',bombeo:'Bombeo'};
+const NOTES=[48,46,43,41,39,36];
+const LAB=['Do+','Sib','Sol','Fa','Mib','Do','Bombo','Palmas','Hi-hat'];
+const grid=LAB.map(()=>Array(16).fill(0));
+const set=(r,a)=>a.forEach(i=>grid[r][i]=1);
+set(5,[0,3,8]);set(0,[2,11]);set(3,[6]);set(4,[14]);set(2,[10]);
+set(6,[0,4,8,12]);set(7,[4,12]);set(8,[2,6,10,14]);
+let comp,master,synthBus,drumBus,eq,hot=0,ac,filt,shaper,pump,dry,wet,forms,an,noise,timer,step=0,next=0,playing=false;
+
+function curve(k){const c=new Float32Array(1024);for(let i=0;i<1024;i++){const x=i/512-1;c[i]=Math.tanh(x*(1+k/8))}return c}
+function init(){
+ if(ac){ac.resume();return}
+ ac=new (window.AudioContext||window.webkitAudioContext)();
+ const g=v=>{const n=ac.createGain();n.gain.value=v;return n};
+ filt=ac.createBiquadFilter();filt.type='lowpass';
+ shaper=ac.createWaveShaper();pump=g(1);dry=g(1);wet=g(0);
+ comp=ac.createDynamicsCompressor();comp.threshold.value=-6;comp.knee.value=3;comp.ratio.value=20;comp.attack.value=.002;an=ac.createAnalyser();an.fftSize=128;
+ synthBus=g(.7);drumBus=g(.7);master=g(.7);
+ eq=[['lowshelf',150],['peaking',1000],['highshelf',5000]].map(([type,f])=>{const b=ac.createBiquadFilter();b.type=type;b.frequency.value=f;return b});
+ synthBus.connect(eq[0]);drumBus.connect(eq[0]);eq[0].connect(eq[1]);eq[1].connect(eq[2]);eq[2].connect(comp);
+ filt.connect(shaper);shaper.connect(dry);dry.connect(pump);
+ forms=[600,1100,2500].map(f=>{const b=ac.createBiquadFilter();b.type='bandpass';b.frequency.value=f;b.Q.value=9;shaper.connect(b);b.connect(wet);return b});
+ wet.connect(pump);pump.connect(synthBus);comp.connect(master);master.connect(an);an.connect(ac.destination);
+ noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+ noise.getChannelData(0).forEach((_,i,d)=>d[i]=Math.random()*2-1);
+ apply();
+}
+function apply(){
+ if(!ac)return;
+ filt.frequency.setTargetAtTime(P.filtro,ac.currentTime,.02);filt.Q.value=P.resonancia;
+ shaper.curve=curve(P.distorsion);
+ master.gain.value=P.general/100;synthBus.gain.value=P.sinte/100;drumBus.gain.value=P.bateria/100;
+ ['graves','medios','agudos'].forEach((k,i)=>eq[i].gain.value=P[k]);
+ dry.gain.value=1-P.robot/130;wet.gain.value=P.robot/35;
+}
+function env(t,vol,dur,out){const e=ac.createGain();e.gain.setValueAtTime(vol,t);e.gain.exponentialRampToValueAtTime(.001,t+dur);e.connect(out);return e}
+function voice(midi,t,dur,vel=1){
+ let e;const f=440*2**((midi-69)/12),oscs=[],len=dur||.4;
+ if(dur)e=env(t,.22*vel,dur,filt);else{e=ac.createGain();e.gain.setValueAtTime(.18*vel,t);e.connect(filt)}
+ [['sawtooth',1,-8],['sawtooth',1,8],['square',.5,0]].forEach(([type,m,d])=>{const o=ac.createOscillator();o.type=type;o.frequency.value=f*m;o.detune.value=d;o.connect(e);o.start(t);if(dur)o.stop(t+dur);oscs.push(o)});
+ forms[0].frequency.setValueAtTime(350,t);forms[0].frequency.linearRampToValueAtTime(800,t+len*.6);
+ forms[1].frequency.setValueAtTime(2100,t);forms[1].frequency.linearRampToValueAtTime(900,t+len*.6);
+ return ()=>{const n=ac.currentTime;e.gain.setTargetAtTime(0,n,.06);oscs.forEach(o=>o.stop(n+.5))};
+}
+const notes={},ccMap={1:'filtro'};let learning=false,target=null,access;
+const say=m=>$('info').textContent=m;
+function noteOff(n){if(notes[n]){notes[n]();delete notes[n]}}
+function onMidi({data:[s,n,v=0]}){
+ const type=s&0xf0;
+ if(type===0x90&&v){init();if((s&15)===9)hit(6+((n-36)%3+3)%3,ac.currentTime);else{noteOff(n);notes[n]=voice(n,ac.currentTime,0,.3+v/127)}}
+ else if(type===0x80||type===0x90)noteOff(n);
+ else if(type===0xb0){
+  if(learning&&target){ccMap[n]=target;say('Listo: esa perilla ahora controla '+NAMES[target]+'. Elegí otro control o salí.');target=null}
+  const k=ccMap[n];if(!k)return;
+  P[k]=Math.round(R[k][0]+(R[k][1]-R[k][0])*v/127);$('r-'+k).value=P[k];apply();
+ }
+}
+function hook(){const ins=[...access.inputs.values()];ins.forEach(i=>i.onmidimessage=onMidi);say(ins.length?'Conectado: '+ins.map(i=>i.name).join(', '):'No veo ningún teclado. Revisá el cable USB.')}
+$('midi').onclick=async()=>{init();
+ if(!navigator.requestMIDIAccess)return say('Este navegador no tiene MIDI. Usá Chrome o Edge en la compu.');
+ try{access=await navigator.requestMIDIAccess();access.onstatechange=hook;hook()}catch(e){say('El navegador bloqueó el MIDI. Descargá el archivo, abrilo directo en Chrome y aceptá el permiso.')}
+};
+$('learn').onclick=()=>{learning=!learning;target=null;$('learn').setAttribute('aria-pressed',learning);$('learn').textContent=learning?'Salir de asignar':'Asignar perillas';say(learning?'Tocá un control en pantalla y después mové una perilla.':'Perillas guardadas hasta que cierres la página.')};
+function hit(kind,t){
+ if(kind===6){const o=ac.createOscillator();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(45,t+.12);o.connect(env(t,.9,.3,drumBus));o.start(t);o.stop(t+.3);
+  pump.gain.cancelScheduledValues(t);pump.gain.setValueAtTime(1-P.bombeo/105,t);pump.gain.linearRampToValueAtTime(1,t+.25);return}
+ const s=ac.createBufferSource(),h=ac.createBiquadFilter();s.buffer=noise;
+ h.type=kind===7?'bandpass':'highpass';h.frequency.value=kind===7?1500:8000;
+ s.connect(h);h.connect(env(t,kind===7?.6:.2,kind===7?.18:.05,drumBus));s.start(t);s.stop(t+.2);
+}
+function tick(){
+ while(next<ac.currentTime+.1){
+  const d=60/P.tempo/4,s=step,t=next;
+  grid.forEach((r,i)=>{if(r[s])i<6?voice(NOTES[i],t,d*1.6):hit(i,t)});
+  setTimeout(()=>mark(s),Math.max(0,(t-ac.currentTime)*1000));
+  next+=d;step=(s+1)%16;
+ }
+}
+function mark(s){document.querySelectorAll('.row').forEach(r=>[...r.querySelectorAll('button')].forEach((b,i)=>b.classList.toggle('now',playing&&i===s)))}
+function toggle(){
+ init();playing=!playing;
+ if(playing){step=0;next=ac.currentTime+.05;timer=setInterval(tick,25)}else{clearInterval(timer);mark(-1)}
+ $('play').textContent=playing?'Frenar':'Tocar';
+}
+function draw(){
+ $('seq').innerHTML='';
+ grid.forEach((r,i)=>{const row=document.createElement('div');row.className='row';row.innerHTML='<span>'+LAB[i]+'</span>';
+  r.forEach((v,j)=>{const b=document.createElement('button');b.className=v?'on':'';b.setAttribute('aria-label',LAB[i]+' paso '+(j+1));b.setAttribute('aria-pressed',!!v);
+   b.onclick=()=>{r[j]=1-r[j];b.classList.toggle('on');b.setAttribute('aria-pressed',!!r[j])};row.append(b)});
+  $('seq').append(row)});
+}
+for(const k in P){const l=document.createElement('label');l.textContent=NAMES[k];
+ const i=document.createElement('input');i.type='range';[i.min,i.max]=R[k];i.value=P[k];
+ i.id='r-'+k;i.onpointerdown=i.onfocus=()=>{if(learning){target=k;say('Ahora mové la perilla para '+NAMES[k]+'.')}};
+ i.oninput=()=>{P[k]=+i.value;apply()};l.append(i);$('knobs').append(l)}
+const keys='asdfghjk',scale=[60,63,65,67,70,72,75,77],held={};
+function press(i){init();const b=$('keys').children[i];b.classList.add('down');voice(scale[i],ac.currentTime,.5)}
+const release=i=>$('keys').children[i].classList.remove('down');
+[...keys].forEach((k,i)=>{const b=document.createElement('button');b.textContent=k.toUpperCase();
+ b.onpointerdown=()=>press(i);b.onpointerup=b.onpointerleave=b.onpointercancel=()=>release(i);
+ b.onclick=e=>{if(!e.detail){press(i);setTimeout(()=>release(i),150)}};$('keys').append(b)});
+addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey)return;
+ if(e.code==='Space'){e.preventDefault();toggle();return}
+ const i=keys.indexOf(e.key.toLowerCase());if(i>=0)press(i)});
+addEventListener('keyup',e=>{if(e.code==='Space')e.preventDefault();const i=keys.indexOf(e.key.toLowerCase());if(i>=0)release(i)});
+$('play').onclick=toggle;
+$('clear').onclick=()=>{grid.forEach(r=>r.fill(0));draw()};
+$('rand').onclick=()=>{grid.slice(0,6).forEach(r=>r.fill(0));for(let j=0;j<16;j++)if(!j||Math.random()<.45)grid[Math.random()*6|0][j]=1;draw()};
+let recChunks=[],recProc,recording=false;
+$('rec').onclick=()=>{
+ init();
+ if(!window.lamejs){say('No cargó el codificador MP3. Revisá tu conexión a internet.');return}
+ if(!recording){
+  recording=true;recChunks=[];
+  const dest=ac.createMediaStreamDestination();
+  recProc=ac.createScriptProcessor(4096,1,1);
+  recProc.onaudioprocess=e=>recChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  master.connect(recProc);recProc.connect(dest);
+  $('rec').textContent='■ Parar y guardar';
+  say('Grabando… tocá “Parar y guardar” para descargar el MP3.');
+ }else{
+  recording=false;
+  master.disconnect(recProc);recProc.disconnect();recProc.onaudioprocess=null;
+  $('rec').textContent='● Grabar';
+  const len=recChunks.reduce((a,c)=>a+c.length,0),pcm=new Float32Array(len);let o=0;
+  recChunks.forEach(c=>{pcm.set(c,o);o+=c.length});
+  const enc=new lamejs.Mp3Encoder(1,ac.sampleRate,320),left=new Int16Array(pcm.length),parts=[],BS=1152;
+  for(let i=0;i<pcm.length;i++){const s=Math.max(-1,Math.min(1,pcm[i]));left[i]=s<0?s*0x8000:s*0x7fff}
+  for(let i=0;i<left.length;i+=BS){const buf=enc.encodeBuffer(left.subarray(i,Math.min(i+BS,left.length)));if(buf.length)parts.push(new Int8Array(buf))}
+  const end=enc.flush();if(end.length)parts.push(new Int8Array(end));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(parts,{type:'audio/mpeg'}));
+  a.download='shaka-dark-synth-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.mp3';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  recChunks=[];recProc=null;
+  say('MP3 descargado a 320 kbps.');
+ }
+};
+const cx=$('visor').getContext('2d'),data=new Uint8Array(64);
+(function vis(){
+ if(an)an.getByteFrequencyData(data);
+ if(comp&&comp.reduction<-4)hot=60;else if(hot)hot--;
+ const msg=hot?'Saturando: bajá el volumen del sinte, la batería o el EQ':'Nivel bien';
+ if($('nivel').textContent!==msg){$('nivel').textContent=msg;$('nivel').style.color=hot?'var(--led)':''}
+ cx.clearRect(0,0,320,48);
+ for(let x=0;x<40;x++){const h=Math.round(data[x]/255*8);for(let y=0;y<8;y++){cx.fillStyle=7-y<h?(y<2?'#35ff70':'#0aff50'):'#0a2a18';cx.fillRect(x*8+1,y*6+1,6,4)}}
+ requestAnimationFrame(vis);
+})();
+draw();
+</script>
+</body>
+</html>
