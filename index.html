@@ -13,7 +13,7 @@
 body{margin:0;background:var(--bg);color:var(--chrome);font:12px/1.5 Michroma,system-ui,sans-serif;position:relative}
 body::before{content:'';position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,0,0,.25) 2px 3px),radial-gradient(ellipse at 50% -20%,rgba(53,255,112,.18),transparent 60%)}
 body::after{content:'';position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.8))}
-main{max-width:1400px;margin:auto;padding:16px;position:relative}
+main{max-width:1000px;margin:auto;padding:16px;position:relative}
 h1{font-size:clamp(20px,5vw,34px);color:var(--green);font-weight:400;margin:4px 0 12px;letter-spacing:.18em;text-shadow:0 0 12px rgba(53,255,112,.9),0 0 40px rgba(53,255,112,.4)}
 canvas{width:100%;height:120px;background:#010603;border:2px solid var(--green);border-radius:0;display:block;box-shadow:0 0 18px rgba(53,255,112,.35),inset 0 0 24px rgba(53,255,112,.12)}
 section{background:linear-gradient(180deg,rgba(10,36,21,.85),rgba(6,19,12,.9));border:1px solid rgba(53,255,112,.35);border-radius:0;padding:12px;margin-top:12px;box-shadow:0 0 14px rgba(53,255,112,.12),inset 0 0 20px rgba(53,255,112,.05)}
@@ -29,7 +29,9 @@ input{width:100%;accent-color:var(--green)}
 .row button:nth-child(4n+2){box-shadow:inset 3px 0 var(--green)}
 .row button.on{background:var(--led);box-shadow:0 0 8px var(--led)}
 .row button.now{filter:brightness(2.2)}
-.keys{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+#keys{display:flex;flex-direction:column;gap:6px}
+.keys{display:grid;grid-template-columns:repeat(10,1fr);gap:4px}
+.keys.short{grid-template-columns:repeat(7,1fr);padding-left:14%}
 .keys button{height:80px;background:#0a2415;color:var(--chrome);touch-action:none;user-select:none;border-color:rgba(53,255,112,.4)}
 .keys button.down{background:var(--green);color:#02140a;box-shadow:0 0 14px rgba(53,255,112,.7)}
 </style>
@@ -51,8 +53,8 @@ input{width:100%;accent-color:var(--green)}
 <section class="knobs" id="knobs"></section>
 <section class="scroll" id="seq"></section>
 <section>
-<div class="keys" id="keys"></div>
-<p>En la compu tocá con las teclas A S D F G H J K. La barra espaciadora arranca y frena.</p>
+<div id="keys"></div>
+<p>Teclado de compu: de Q a P, de A a Ñ y de Z a M. La barra espaciadora arranca y frena.</p>
 </section>
 </main>
 <script>
@@ -154,16 +156,19 @@ for(const k in P){const l=document.createElement('label');l.textContent=NAMES[k]
  const i=document.createElement('input');i.type='range';[i.min,i.max]=R[k];i.value=P[k];
  i.id='r-'+k;i.onpointerdown=i.onfocus=()=>{if(learning){target=k;say('Ahora mové la perilla para '+NAMES[k]+'.')}};
  i.oninput=()=>{P[k]=+i.value;apply()};l.append(i);$('knobs').append(l)}
-const keys='asdfghjk',scale=[60,63,65,67,70,72,75,77],held={};
-function press(i){init();const b=$('keys').children[i];b.classList.add('down');voice(scale[i],ac.currentTime,.5)}
-const release=i=>$('keys').children[i].classList.remove('down');
-[...keys].forEach((k,i)=>{const b=document.createElement('button');b.textContent=k.toUpperCase();
- b.onpointerdown=()=>press(i);b.onpointerup=b.onpointerleave=b.onpointercancel=()=>release(i);
- b.onclick=e=>{if(!e.detail){press(i);setTimeout(()=>release(i),150)}};$('keys').append(b)});
+const keyRows=['qwertyuiop','asdfghjklñ','zxcvbnm'],keyMap=[],keyBtns=[];
+keyRows.forEach(row=>[...row].forEach(k=>keyMap.push({k,m:48+keyMap.length})));
+function press(i){init();if(keyMap[i].off)return;keyBtns[i].classList.add('down');keyMap[i].off=voice(keyMap[i].m,ac.currentTime,0,1)}
+const release=i=>{keyBtns[i].classList.remove('down');if(keyMap[i].off){keyMap[i].off();keyMap[i].off=null}};
+keyRows.forEach((row,ri)=>{const r=document.createElement('div');r.className='keys'+(ri===2?' short':'');
+ [...row].forEach(k=>{const i=keyMap.findIndex(o=>o.k===k),b=document.createElement('button');b.textContent=k.toUpperCase();b.title='MIDI '+keyMap[i].m+' · tecla '+k.toUpperCase();
+  b.onpointerdown=()=>press(i);b.onpointerup=b.onpointerleave=b.onpointercancel=()=>release(i);
+  b.onclick=e=>{if(!e.detail){press(i);setTimeout(()=>release(i),150)}};r.append(b);keyBtns.push(b)});
+ $('keys').append(r)});
 addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey)return;
  if(e.code==='Space'){e.preventDefault();toggle();return}
- const i=keys.indexOf(e.key.toLowerCase());if(i>=0)press(i)});
-addEventListener('keyup',e=>{if(e.code==='Space')e.preventDefault();const i=keys.indexOf(e.key.toLowerCase());if(i>=0)release(i)});
+ const i=keyMap.findIndex(o=>o.k===e.key.toLowerCase());if(i>=0)press(i)});
+addEventListener('keyup',e=>{if(e.code==='Space')e.preventDefault();const i=keyMap.findIndex(o=>o.k===e.key.toLowerCase());if(i>=0)release(i)});
 $('play').onclick=toggle;
 $('clear').onclick=()=>{grid.forEach(r=>r.fill(0));draw()};
 $('rand').onclick=()=>{grid.slice(0,6).forEach(r=>r.fill(0));for(let j=0;j<16;j++)if(!j||Math.random()<.45)grid[Math.random()*6|0][j]=1;draw()};
